@@ -32,6 +32,8 @@ A `render_runtime_selection` decision with only one option considered when both 
 
 ## Prerequisites
 
+For users who require free/local-only production, set the proposal budget to `$0`, select `espeak_ng_tts`, `local_vector_visual`, local subtitles, and `pixabay_music` or the user's music library. Select Remotion only when its Chromium browser can launch on this host. This workspace's latest smoke render recorded a Chromium launch failure (SIGTRAP / `Operation not permitted`) in the `local-water-cycle-demo` decision log; until a fresh check passes, propose `render_runtime="ffmpeg"` with SVG Ken Burns motion for new topics as well. The user's standing request authorizes this free/local fallback. Clearly describe the lower voice expressiveness, approximate (not forced-aligned) local caption timing, and render tradeoff. Do not include paid-provider alternatives in that proposal.
+
 | Layer | Resource | Purpose |
 |-------|----------|---------|
 | Schema | `schemas/artifacts/proposal_packet.schema.json` | Artifact validation |

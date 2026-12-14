@@ -1,7 +1,8 @@
 name: animated-explainer
 version: "2.0"
 description: >
-  Generated explainer video from topic/idea - fully AI-produced with narration, visuals, and music.
+  Topic-to-explainer production with a zero-cost local default: Turkish offline narration,
+  Remotion motion graphics, local subtitles, free music, and MP4 export.
   Features a research-first pre-production phase: the agent researches the topic, proposes concepts
   with cost estimates, and gets explicit user approval before any assets are generated.
 category: generated
@@ -45,7 +46,7 @@ required_skills:
 orchestration:
   mode: executive-producer
   skill: pipelines/explainer/executive-producer
-  budget_default_usd: 2.00
+  budget_default_usd: 0.00
   max_revisions_per_stage: 3
   max_send_backs: 3
   max_wall_time_minutes: 20
@@ -65,7 +66,8 @@ stages:
     skill: pipelines/explainer/research-director
     produces:
       - research_brief
-    tools_available: []
+    tools_available:
+      - wikipedia_research
     checkpoint_required: false
     human_approval_default: false
     review_focus:
@@ -88,7 +90,7 @@ stages:
       - decision_log
     tools_available: []
     checkpoint_required: true
-    human_approval_default: true
+    human_approval_default: false
     review_focus:
       - Concept options are genuinely different (structure, hook, audience)
       - Each concept is grounded in research findings, not generic
@@ -106,8 +108,8 @@ stages:
       - name: sample
         description: "10-15 second preview clip for reference-driven productions"
         condition: "video_analysis_brief_exists"
-        human_approval_default: true
-        tools_available: [tts_selector, image_selector, video_selector, video_compose, audio_mixer]
+        human_approval_default: false
+        tools_available: [tts_selector, image_selector, video_compose, audio_mixer]
         review_focus:
           - "Sample represents the approved concept faithfully"
           - "Audio levels and voice match approved direction"
@@ -123,9 +125,10 @@ stages:
       - research_brief
     produces:
       - script
-    tools_available: []
+    tools_available:
+      - ollama_local_script
     checkpoint_required: true
-    human_approval_default: true
+    human_approval_default: false
     review_focus:
       - "Word count within +/-10% of duration target from selected concept"
       - "Enhancement cue density: 1 per 8-10 seconds"
@@ -147,7 +150,7 @@ stages:
       - scene_plan
     tools_available: []
     checkpoint_required: true
-    human_approval_default: true
+    human_approval_default: false
     review_focus:
       - Full script duration covered with no gaps
       - "Visual variety: no 3+ consecutive scenes of same type"
@@ -167,24 +170,25 @@ stages:
     produces:
       - asset_manifest
     required_tools:
-      - tts_selector
-      - image_selector
+      - espeak_ng_tts
+      - local_vector_visual
+      - local_music_bed
     optional_tools:
-      - video_selector
       - math_animate
       - diagram_gen
       - code_snippet
-      - music_gen
+      - music_search
     tools_available:
-      - tts_selector
-      - image_selector
-      - video_selector
+      - espeak_ng_tts
+      - local_vector_visual
+      - local_music_bed
+      - audio_mixer
       - diagram_gen
       - code_snippet
-      - music_gen
+      - music_search
       - math_animate
     checkpoint_required: true
-    human_approval_default: true
+    human_approval_default: false
     review_focus:
       - All asset files exist on disk
       - Narration covers all script sections
@@ -259,7 +263,7 @@ stages:
       - publish_log
     tools_available: [export_bundle]
     checkpoint_required: true
-    human_approval_default: true
+    human_approval_default: false
     review_focus:
       - SEO metadata complete and keyword-rich
       - Chapter markers present

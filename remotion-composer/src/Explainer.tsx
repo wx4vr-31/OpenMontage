@@ -319,7 +319,7 @@ export interface ExplainerProps {
 // Image Extensions
 // ---------------------------------------------------------------------------
 
-const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".bmp", ".tiff", ".tif", ".webp"];
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".bmp", ".tiff", ".tif", ".webp", ".svg"];
 const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".avi", ".mkv"];
 
 function isImage(source: string): boolean {

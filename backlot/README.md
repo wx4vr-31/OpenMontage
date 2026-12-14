@@ -12,8 +12,16 @@ python -m backlot serve --port 4750   # run the server in the foreground
 ```
 
 Backlot binds to `127.0.0.1` and accepts HTTP requests only for `127.0.0.1`
-or `localhost`, on the selected port. Other `Host` headers receive HTTP 400
-to protect local project data from DNS rebinding.
+or `localhost`, on the selected port. Inside GitHub Codespaces it binds to the
+container interface for the Codespaces port forward and trusts only that
+Codespace's exact forwarded host in addition to loopback. Keep that port's
+Codespaces visibility private; other `Host` headers receive HTTP 400 to
+protect local project data from DNS rebinding.
+
+The topic-to-video page is available at `/create`. In Codespaces, use the
+private forwarded URL for the selected port and add `/create` to open it on a
+phone. Ollama is started locally on first readiness check when its executable
+and the configured model are already installed; Backlot never pulls a model.
 
 ## How it stays live
 

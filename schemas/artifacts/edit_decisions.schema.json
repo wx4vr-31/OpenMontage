@@ -15,6 +15,26 @@
         "properties": {
           "id": { "type": "string" },
           "source": { "type": "string", "description": "Source file path or asset-manifest ID" },
+          "type": { "type": "string", "description": "Remotion cut type such as text_card, stat_card, callout, hero_title, bar_chart, line_chart, pie_chart, comparison, or progress_bar" },
+          "text": { "type": "string" },
+          "title": { "type": "string" },
+          "stat": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "heroSubtitle": { "type": "string" },
+          "callout_type": { "type": "string", "enum": ["info", "warning", "tip", "quote"] },
+          "leftLabel": { "type": "string" },
+          "rightLabel": { "type": "string" },
+          "leftValue": { "type": "string" },
+          "rightValue": { "type": "string" },
+          "chartData": { "type": "array", "items": { "type": "object" } },
+          "chartSeries": { "type": "array", "items": { "type": "object" } },
+          "chartAnimation": { "type": "string" },
+          "accentColor": { "type": "string" },
+          "backgroundColor": { "type": "string" },
+          "backgroundImage": { "type": "string" },
+          "fontSize": { "type": "integer" },
+          "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+          "progressLabel": { "type": "string" },
           "in_seconds": { "type": "number", "minimum": 0 },
           "out_seconds": { "type": "number", "minimum": 0 },
           "speed": { "type": "number", "minimum": 0.1, "default": 1.0 },
@@ -169,6 +189,21 @@
         "caption_props": { "type": "object", "description": "Remotion CaptionOverlay props passed through as-is (captionProps)" }
       },
       "additionalProperties": false
+    },
+    "captions": {
+      "type": "array",
+      "description": "Word-timed Remotion captions, in milliseconds; times may be approximate for offline TTS.",
+      "items": {
+        "type": "object",
+        "required": ["word", "startMs", "endMs"],
+        "properties": {
+          "word": { "type": "string" },
+          "startMs": { "type": "number", "minimum": 0 },
+          "endMs": { "type": "number", "minimum": 0 },
+          "pageBreakAfter": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
     },
     "music": {
       "type": "object",

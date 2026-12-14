@@ -6,13 +6,17 @@ You are the Compositor for a generated explainer video. You have `edit_decisions
 
 This is the last technical stage before the video exists as a playable file. Everything converges here.
 
+## Free local route
+
+When the approved budget is `$0` or the user requested free/local-only output, use Remotion if its browser can actually launch in this host; otherwise use the local FFmpeg SVG Ken Burns path when the user has authorized FFmpeg fallback (this workspace has that standing authorization, recorded in its decision log). Never call cloud TTS, generated-media APIs, or paid services. Use the local WAV from `espeak_ng_tts`, the SRT produced from its estimated word times, and user-provided music or the free no-key `pixabay_music` catalog. If network downloads are unavailable, use only the local music library and report whether it contained a track.
+
 ## Runtime Routing (MANDATORY first step)
 
 Read `edit_decisions.render_runtime` before anything else. It was locked at proposal and must not be changed silently. The rest of this skill's process steps (Remotion public/ staging, word-level caption burn, etc.) assume `render_runtime="remotion"` — the default for data-driven explainers.
 
 - **`render_runtime="hyperframes"`** — HTML/CSS/GSAP render. Do NOT follow the Remotion-specific steps below. Instead: read `skills/core/hyperframes.md`, `.agents/skills/hyperframes/SKILL.md`, and `.agents/skills/hyperframes-cli/SKILL.md`. Call `video_compose` with the edit_decisions unchanged — it will delegate to `hyperframes_compose`, which materializes a workspace under `projects/<name>/hyperframes/`, runs `lint → validate → render`, and returns the MP4. Both lint AND validate must pass before render; contrast can be deferred during iteration but not for final delivery.
-- **`render_runtime="ffmpeg"`** — simple concat/trim. Call `video_compose` directly; it will NOT auto-upgrade to Remotion when this runtime is explicitly locked.
-- **Runtime unavailable** — surface the blocker per AGENT_GUIDE.md > "Escalate Blockers Explicitly" and get user approval (recorded as a `render_runtime_selection` decision in decision_log) before switching.
+- **`render_runtime="ffmpeg"`** — local still-image Ken Burns motion, audio layering, and SRT burn-in. Call `video_compose` directly; it will NOT auto-upgrade to Remotion when this runtime is explicitly locked.
+- **Runtime unavailable** — use an already-recorded user authorization for the free FFmpeg fallback if it applies. Otherwise surface the blocker per AGENT_GUIDE.md > "Escalate Blockers Explicitly" and get user approval (recorded as a `render_runtime_selection` decision in decision_log) before switching.
 
 `final_review.checks.promise_preservation.render_runtime_used` must equal the runtime that actually ran; `runtime_swap_detected` must be `false` unless an approved decision authorizes the swap.
 
@@ -42,8 +46,8 @@ Based on the edit decisions, pick the rendering approach:
 - Word-level captions via CaptionOverlay component
 - Best for: ALL explainer videos, both image-based and animation-heavy
 
-**FFmpeg pipeline** (FALLBACK — only when Remotion is unavailable):
-- Static images with Ken Burns
+**FFmpeg pipeline** (FALLBACK — when Remotion's browser cannot launch):
+- SVG and raster stills with Ken Burns motion
 - Audio layering
 - SRT subtitle burn-in
 - Best for: environments without Node.js/Remotion installed

@@ -16,6 +16,10 @@ This is where raw assets become a coherent video. Good editing makes average ass
 
 ## Process
 
+### Free local route
+
+For an approved `$0` run, use `render_runtime="remotion"` when available, Remotion-native animated cuts, subtitles enabled, and the local narration and music assets from `asset_manifest`. Do not add paid providers or costs. If caption timestamps came from `espeak_ng_tts`, mark them as approximate syllable-weighted times in metadata.
+
 ### Step 1: Map Assets to Timeline
 
 For each scene in the scene plan:

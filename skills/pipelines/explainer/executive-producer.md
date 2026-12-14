@@ -29,6 +29,10 @@ The EP solves all of these by maintaining cumulative state and applying judgment
 
 ## Cumulative State
 
+### Standing free-only authorization
+
+When the user has approved the local-only route and the manifest budget is `$0`, treat that as standing authorization for a complete topic-to-MP4 run. Auto-select and record the local providers (`espeak_ng_tts`, `local_vector_visual`, local subtitles, and `music_library` or free `pixabay_music`); use Remotion when Chromium launches successfully, otherwise use the user's authorized local FFmpeg Ken Burns fallback recorded in the project decision log. Do not pause at routine creative checkpoints. The proposal must record `approval.status="approved"` and `approved_budget_usd: 0`. If any selected operation would cost money or requires a paid provider, do not make that call; stop and explain the cost and alternatives. Never raise the budget automatically.
+
 The EP maintains a running state object that flows through the entire pipeline:
 
 ```

@@ -28,11 +28,12 @@ function applyTheme(theme) {
 
 function renderThemeToggle() {
   const next = currentTheme === "light" ? "dark" : "light";
+  const label = next === "dark" ? "Koyu temaya geç" : "Açık temaya geç";
   return el("button", {
     class: "theme-toggle",
     type: "button",
-    title: `Switch to ${next} theme`,
-    "aria-label": `Switch to ${next} theme`,
+    title: label,
+    "aria-label": label,
     "aria-pressed": currentTheme === "light" ? "true" : "false",
     onclick: () => {
       applyTheme(next);
@@ -50,9 +51,9 @@ applyTheme(currentTheme);
 function renderSlate(s) {
   const board = s.storyboard;
   const chips = [
-    el("span", { class: "chip" }, `${s.pipeline.pipeline_type} pipeline`),
+    el("span", { class: "chip" }, pipelineLabel(s.pipeline.pipeline_type)),
     board && board.total_duration_seconds
-      ? el("span", { class: "chip" }, `${board.scenes.length} scenes · ${fmtDuration(board.total_duration_seconds)}`)
+      ? el("span", { class: "chip" }, `${board.scenes.length} sahne · ${fmtDuration(board.total_duration_seconds)}`)
       : null,
     s.style_playbook ? el("span", { class: "chip" }, s.style_playbook) : null,
   ];
@@ -62,15 +63,15 @@ function renderSlate(s) {
   const stalled = s.stages.find((x) => x.stalled);
   let liveEl;
   if (awaiting) {
-    liveEl = el("span", { class: "live" }, el("span", { class: "dot" }), "◈ AWAITING YOU");
+    liveEl = el("span", { class: "live" }, el("span", { class: "dot" }), "◈ ONAYINIZ BEKLENİYOR");
   } else if (stalled) {
     liveEl = el("span", { class: "live", style: "color:var(--red)" },
-      el("span", { class: "dot", style: "background:var(--red);animation:none" }), "⚠ STALLED?");
+      el("span", { class: "dot", style: "background:var(--red);animation:none" }), "⚠ DURAKLADI");
   } else if (s.live || inProgress) {
-    liveEl = el("span", { class: "live" }, el("span", { class: "dot" }), "LIVE");
+    liveEl = el("span", { class: "live" }, el("span", { class: "dot" }), "ÜRETİM SÜRÜYOR");
   } else {
     liveEl = el("span", { class: "live idle" }, el("span", { class: "dot" }),
-      `IDLE${s.last_activity ? " · " + fmtAgo(s.last_activity).toUpperCase() : ""}`);
+      `BEKLEMEDE${s.last_activity ? " · " + fmtAgo(s.last_activity).toUpperCase() : ""}`);
   }
 
   const cost = el("div", { class: "cost" });
@@ -86,7 +87,7 @@ function renderSlate(s) {
         class: pct > 90 ? "crit" : pct > 75 ? "warn" : "", style: `width:${pct}%`,
       })));
     }
-    cost.append(el("div", { class: "label" }, "generation spend"));
+    cost.append(el("div", { class: "label" }, "üretim harcaması"));
   }
 
   return el("header", { class: "slate" },
@@ -95,8 +96,8 @@ function renderSlate(s) {
       el("a", {
         class: "wordmark", style: "text-decoration:none",
         href: s.series ? `/?${new URLSearchParams({ series: s.series })}` : "/",
-        title: s.series ? `Back to series ${s.series}` : "Back to library",
-      }, s.series ? `Backlot / ${s.series}` : "Backlot"),
+        title: s.series ? `${s.series} serisine dön` : "Proje kitaplığına dön",
+      }, s.series ? `OpenMontage / ${s.series}` : "OpenMontage"),
       el("h1", {}, s.title),
     ),
     ...chips,
@@ -105,6 +106,58 @@ function renderSlate(s) {
     liveEl,
     cost,
   );
+}
+
+function pipelineLabel(value) {
+  return ({ "animated-explainer": "Animasyonlu anlatım", animation: "Animasyon", cinematic: "Sinematik", "talking-head": "Konuşan sunucu" })[value] || "Video projesi";
+}
+
+function projectActions(s) {
+  const rename = el("button", { type: "button", class: "project-detail-action", onclick: async () => {
+    const title = window.prompt("Yeni proje adını yaz", s.title || "");
+    if (title == null || !title.trim() || title.trim() === s.title) return;
+    try {
+      const response = await fetch(`/api/project/${encodedProjectId}`, { method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ title: title.trim() }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.detail?.message || body.detail || "Proje adı değiştirilemedi.");
+      await refresh();
+    } catch (error) { window.alert(error.message); }
+  } }, "Adı değiştir");
+  const archive = el("button", { type: "button", class: "project-detail-action danger", onclick: async () => {
+    if (!window.confirm("Bu proje kitaplıktan kaldırılacak. Dosyaları silinmeden yerel arşive taşınır. Devam edilsin mi?")) return;
+    try {
+      const response = await fetch(`/api/project/${encodedProjectId}`, { method: "DELETE", headers: { Accept: "application/json" } });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.detail?.message || body.detail || "Proje arşivlenemedi.");
+      location.assign("/");
+    } catch (error) { window.alert(error.message); }
+  } }, "Arşive taşı");
+  return el("div", { class: "project-detail-actions" }, rename, archive);
+}
+
+function renderProjectDetails(s) {
+  const render = s.media.renders[0];
+  const report = s.artifacts.render_report;
+  const output = report?.outputs?.find((item) => item.format === "mp4") || report?.outputs?.[0];
+  const subtitle = s.artifacts.asset_manifest?.assets?.find((item) => item.type === "subtitle" && typeof item.path === "string");
+  const created = s.created_at ? new Date(s.created_at) : (render?.mtime ? new Date(render.mtime * 1000) : null);
+  const dateText = created && !Number.isNaN(created.getTime()) ? new Intl.DateTimeFormat("tr-TR", { dateStyle: "long", timeStyle: "short" }).format(created) : "Tarih bilgisi yok";
+  const downloads = el("div", { class: "project-downloads" });
+  if (render) {
+    downloads.append(el("a", { href: mediaURL(s.project_id, render.path), download: render.path.split("/").pop() }, "MP4 indir ↓"));
+    if (subtitle) downloads.append(el("a", { href: mediaURL(s.project_id, subtitle.path), download: subtitle.path.split("/").pop() }, "SRT altyazıyı indir ↓"));
+  }
+  const info = el("dl", { class: "project-facts" },
+    el("div", {}, el("dt", {}, "Üretim tarihi"), el("dd", {}, dateText)),
+    el("div", {}, el("dt", {}, "Biçim"), el("dd", {}, output?.resolution || "Henüz oluşturulmadı")),
+    el("div", {}, el("dt", {}, "Süre"), el("dd", {}, output?.duration_seconds ? fmtDuration(output.duration_seconds) : "—")),
+    el("div", {}, el("dt", {}, "Proje"), el("dd", {}, pipelineLabel(s.pipeline.pipeline_type))),
+  );
+  return el("section", { class: "project-detail-summary", "aria-label": "Proje bilgileri" },
+    el("div", { class: "project-detail-summary-copy" }, el("p", { class: "detail-eyebrow" }, "PROJE ÖZETİ"), el("h2", {}, s.title),
+      el("p", { class: "detail-video-state" }, render ? "Video hazır · Oynatıcı aşağıda" : "Henüz video oluşturulmadı · Bu proje için oynatıcı yok"),
+      info, downloads),
+    projectActions(s));
 }
 
 // ---------------------------------------------------------------------------

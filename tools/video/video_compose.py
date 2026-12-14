@@ -222,6 +222,13 @@ class VideoCompose(BaseTool):
                     "machines where the headless browser crashes mid-render."
                 ),
             },
+            "remotion_enable_multiprocess_on_linux": {
+                "type": "boolean",
+                "description": (
+                    "Remotion Chromium multiprocessing switch for Linux containers. "
+                    "Set false only when the host blocks Chromium process setup."
+                ),
+            },
         },
     }
 
@@ -256,6 +263,7 @@ class VideoCompose(BaseTool):
         "quality", "fps", "workspace_path", "public_dir", "strict",
         "strict_check", "skip_contrast", "snapshots",
         "remotion_browser_executable", "remotion_concurrency",
+        "remotion_enable_multiprocess_on_linux",
     ]
     side_effects = ["writes video file to output_path"]
     user_visible_verification = [
@@ -390,11 +398,11 @@ class VideoCompose(BaseTool):
         result.duration_seconds = round(time.time() - start, 2)
         return result
 
-    _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tiff", ".tif", ".webp"}
+    _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tiff", ".tif", ".webp", ".svg"}
 
     @staticmethod
     def _is_image(path: Path) -> bool:
-        """Check if a file is a still image (routes to Remotion, not FFmpeg)."""
+        """Check whether a source is a still image, including local SVG assets."""
         return path.suffix.lower() in VideoCompose._IMAGE_EXTENSIONS
 
     @staticmethod
@@ -536,6 +544,9 @@ class VideoCompose(BaseTool):
         temp_dir = output_path.parent / ".compose_tmp"
         temp_dir.mkdir(parents=True, exist_ok=True)
         temp_segments: list[Path] = []
+        segment_probe_durations: list[float] = []
+        segment_stream_durations: list[list[str]] = []
+        concat_probe_duration: float | None = None
         concat_path: Path | None = None
         concat_out: Path | None = None
 
@@ -552,15 +563,30 @@ class VideoCompose(BaseTool):
                 speed = cut.get("speed", 1.0)
 
                 if self._is_image(source):
-                    return ToolResult(
-                        success=False,
-                        error=(
-                            f"Still image '{source.name}' in cuts. "
-                            "Use operation='render' (auto-routes to Remotion) "
-                            "or operation='remotion_render' for compositions "
-                            "with images, animations, or component scenes."
-                        ),
-                    )
+                    # Local fallback motion for hosts where a browser renderer
+                    # cannot start: animate each still with a restrained Ken
+                    # Burns push, then let the normal concat/subtitle/audio pass
+                    # finish the MP4.
+                    geom = [
+                        f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease",
+                        f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=black",
+                        "zoompan=z='min(zoom+0.0008,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:"
+                        f"s={target_w}x{target_h}:fps=30",
+                        "setsar=1",
+                    ]
+                    cmd = [
+                        "ffmpeg", "-y", "-framerate", "30", "-loop", "1",
+                        "-i", str(source), "-f", "lavfi",
+                        "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+                        "-filter:v", ",".join(geom),
+                        "-map", "0:v:0", "-map", "1:a:0",
+                        "-c:v", codec, "-crf", str(crf), "-preset", preset,
+                        "-pix_fmt", "yuv420p", "-r", "30",
+                        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                        "-frames:v", str(max(1, round(duration * 30))),
+                        "-shortest", str(seg_path),
+                    ]
+                    self.run_command(cmd)
                 else:
                     # Video source: trim to segment.
                     #
@@ -665,6 +691,22 @@ class VideoCompose(BaseTool):
                     self.run_command(cmd)
 
                 temp_segments.append(seg_path)
+                probe = subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration",
+                     "-of", "json", str(seg_path)],
+                    capture_output=True, text=True, check=False,
+                )
+                if probe.returncode == 0:
+                    try:
+                        streams = json.loads(probe.stdout).get("streams", [])
+                        segment_stream_durations.append([
+                            f"{s.get('codec_type')}:{s.get('duration')}" for s in streams
+                        ])
+                        segment_probe_durations.append(max(
+                            float(s["duration"]) for s in streams if s.get("duration")
+                        ))
+                    except (ValueError, KeyError):
+                        pass
 
             # Step 2: Concat segments
             concat_path = temp_dir / "concat_list.txt"
@@ -682,6 +724,19 @@ class VideoCompose(BaseTool):
                 str(concat_out),
             ]
             self.run_command(cmd)
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration",
+                 "-of", "json", str(concat_out)],
+                capture_output=True, text=True, check=False,
+            )
+            if probe.returncode == 0:
+                try:
+                    streams = json.loads(probe.stdout).get("streams", [])
+                    concat_probe_duration = max(
+                        float(s["duration"]) for s in streams if s.get("duration")
+                    )
+                except (ValueError, KeyError):
+                    pass
 
             # Step 3: Apply subtitles and/or replace audio
             final_input = concat_out
@@ -740,6 +795,9 @@ class VideoCompose(BaseTool):
                     "has_mixed_audio": audio_path is not None,
                     "profile": profile_name,
                     "output": str(output_path),
+                    "segment_durations_seconds": segment_probe_durations,
+                    "segment_stream_durations": segment_stream_durations,
+                    "concat_duration_seconds": concat_probe_duration,
                 },
                 artifacts=[str(output_path)],
             )
@@ -1679,11 +1737,37 @@ class VideoCompose(BaseTool):
         # Resolve asset IDs in cuts to file paths
         resolved_cuts = []
         for cut in cuts:
-            source_id = cut.get("source", "")
             resolved_cut = dict(cut)
-            if source_id in asset_lookup:
-                resolved_cut["source"] = asset_lookup[source_id]["path"]
+            for media_key in ("source", "backgroundImage"):
+                asset_id = cut.get(media_key, "")
+                if asset_id in asset_lookup:
+                    resolved_cut[media_key] = asset_lookup[asset_id]["path"]
             resolved_cuts.append(resolved_cut)
+
+        # Translate the canonical asset-ID based audio contract into the
+        # source-path props consumed by the Remotion Explainer composition.
+        # Keep the checkpoint artifact canonical and work on a render copy.
+        render_edit_decisions = dict(edit_decisions, cuts=resolved_cuts)
+        canonical_audio = edit_decisions.get("audio") or {}
+        narration_segments = (canonical_audio.get("narration") or {}).get("segments") or []
+        music_item = canonical_audio.get("music") or {}
+        render_audio: dict[str, Any] = {}
+        if narration_segments:
+            narration_asset = asset_lookup.get(narration_segments[0].get("asset_id"), {})
+            if narration_asset.get("path"):
+                render_audio["narration"] = {"src": narration_asset["path"], "volume": 1.0}
+        if music_item.get("asset_id"):
+            music_asset = asset_lookup.get(music_item["asset_id"], {})
+            if music_asset.get("path"):
+                render_audio["music"] = {
+                    "src": music_asset["path"],
+                    "volume": music_item.get("volume", 0.10),
+                    "fadeInSeconds": music_item.get("fade_in_seconds", 2),
+                    "fadeOutSeconds": music_item.get("fade_out_seconds", 3),
+                    "loop": True,
+                }
+        if render_audio:
+            render_edit_decisions["audio"] = render_audio
 
         # --- Pre-compose validation gate ---
         scene_plan = inputs.get("scene_plan")
@@ -1715,7 +1799,7 @@ class VideoCompose(BaseTool):
         # --- Explicit Remotion path (render_runtime == 'remotion') ---
         if self._needs_remotion(resolved_cuts):
             remotion_inputs: dict[str, Any] = {
-                "edit_decisions": dict(edit_decisions, cuts=resolved_cuts),
+                "edit_decisions": render_edit_decisions,
                 "output_path": str(output_path),
             }
             if profile:
@@ -1729,6 +1813,8 @@ class VideoCompose(BaseTool):
                 remotion_inputs["remotion_browser_executable"] = inputs["remotion_browser_executable"]
             if inputs.get("remotion_concurrency") is not None:
                 remotion_inputs["remotion_concurrency"] = inputs["remotion_concurrency"]
+            if inputs.get("remotion_enable_multiprocess_on_linux") is not None:
+                remotion_inputs["remotion_enable_multiprocess_on_linux"] = inputs["remotion_enable_multiprocess_on_linux"]
             if inputs.get("public_dir") is not None:
                 remotion_inputs["public_dir"] = inputs["public_dir"]
             render_result = self._remotion_render(remotion_inputs)
@@ -1971,6 +2057,41 @@ class VideoCompose(BaseTool):
         compose_inputs["output_path"] = str(output_path)
         if subtitle_path:
             compose_inputs["subtitle_path"] = subtitle_path
+
+        # Resolve canonical audio asset IDs and mix locally for FFmpeg renders.
+        # This remains fully offline when both source files are in the project.
+        audio_contract = edit_decisions.get("audio") or {}
+        manifest = inputs.get("asset_manifest") or {}
+        asset_lookup = {a.get("id"): a for a in manifest.get("assets", [])}
+        narration_segments = (audio_contract.get("narration") or {}).get("segments") or []
+        music = audio_contract.get("music") or {}
+        audio_tracks = []
+        if narration_segments:
+            voice_asset = asset_lookup.get(narration_segments[0].get("asset_id"), {})
+            if voice_asset.get("path"):
+                audio_tracks.append({"path": voice_asset["path"], "role": "speech", "volume": 0.80})
+        music_asset = asset_lookup.get(music.get("asset_id"), {})
+        if music_asset.get("path"):
+            audio_tracks.append({
+                "path": music_asset["path"], "role": "music",
+                "volume": min(float(music.get("volume", 0.08)), 0.08),
+                "fade_in_seconds": music.get("fade_in_seconds", 1.5),
+                "fade_out_seconds": music.get("fade_out_seconds", 2.0),
+            })
+        if audio_tracks:
+            from tools.tool_registry import registry
+            mixer = registry.get("audio_mixer")
+            mixed_path = output_path.parent / f"{output_path.stem}-audio-mix.wav"
+            mix_result = mixer.execute({
+                "operation": "mix",
+                "tracks": audio_tracks,
+                "normalize": True,
+                "loudnorm_target": -18,
+                "output_path": str(mixed_path),
+            })
+            if not mix_result.success:
+                return ToolResult(success=False, error=f"Local audio mix failed: {mix_result.error}")
+            compose_inputs["audio_path"] = str(mixed_path)
         if profile:
             compose_inputs["profile"] = profile
 
@@ -2161,6 +2282,12 @@ class VideoCompose(BaseTool):
                     cmd.append(f"--concurrency={int(inputs['remotion_concurrency'])}")
                 except (TypeError, ValueError):
                     pass
+
+            if inputs.get("remotion_enable_multiprocess_on_linux") is not None:
+                cmd.append(
+                    "--enable-multiprocess-on-linux="
+                    + str(bool(inputs["remotion_enable_multiprocess_on_linux"])).lower()
+                )
 
             remotion_timeout_ms = inputs.get("remotion_timeout_ms")
             scene_count = len(props.get("scenes") or props.get("cuts") or [])
@@ -2992,9 +3119,10 @@ class VideoCompose(BaseTool):
         # Layer 2: edit_decisions subtitle style
         if edit_decisions:
             ed_style = edit_decisions.get("subtitles", {}).get("style", {})
-            for k, v in ed_style.items():
-                if v is not None:
-                    resolved[k] = v
+            if isinstance(ed_style, dict):
+                for k, v in ed_style.items():
+                    if v is not None:
+                        resolved[k] = v
 
         # Layer 3: Explicit override (highest priority)
         if explicit_style:

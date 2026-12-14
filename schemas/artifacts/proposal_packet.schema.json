@@ -169,7 +169,7 @@
           "type": "object",
           "description": "Resolved music plan from the proposal stage",
           "properties": {
-            "source_type": { "type": "string", "enum": ["user_library", "ai_generated", "bring_your_own", "none"] },
+          "source_type": { "type": "string", "enum": ["user_library", "free_catalog", "ai_generated", "locally_synthesized", "bring_your_own", "none"] },
             "track_path": { "type": "string", "description": "Path to selected track, if known" },
             "provider": { "type": "string", "description": "Music generation provider, if AI-generated" },
             "mood_direction": { "type": "string", "description": "Music mood description from research" },

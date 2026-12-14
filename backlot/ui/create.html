@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a1117">
+  <meta name="description" content="OpenMontage yerel video üretim paneli">
+  <title>Video oluştur · OpenMontage</title>
+  <link rel="stylesheet" href="/ui/create.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Ana içeriğe geç</a>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OpenMontage proje kitaplığı">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>OPEN<span class="brand-accent">MONTAGE</span></span>
+      </a>
+      <a class="library-link" href="/">Proje kitaplığı <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main id="main">
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow"><span class="status-dot"></span> YEREL ÜRETİM PANELİ</p>
+        <h1 id="page-title">Bir konudan<br><em>videoya.</em></h1>
+        <p class="intro-copy">Konuyu yaz. OpenMontage'ın animated-explainer akışı araştırma, Türkçe ses, görsel ve altyazıyı bir araya getirsin.</p>
+        <div class="local-badge"><span aria-hidden="true">✳</span> Ücretsiz araçlar <span class="badge-divider"></span> Yerel render</div>
+      </section>
+
+      <section class="creator-grid" aria-label="Video üretimi">
+        <form class="topic-card" id="topic-form">
+          <div class="card-heading">
+            <div><p class="eyebrow">YENİ ÜRETİM</p><h2>Videonun konusu</h2></div>
+            <span class="step-tag">01 <span>/ 02</span></span>
+          </div>
+          <label for="topic">Bir konu yaz</label>
+          <textarea id="topic" name="topic" rows="4" maxlength="400" minlength="3" required autocomplete="off" placeholder="Örnek: Arılar çiçekleri nasıl bulur…" aria-describedby="topic-help topic-count"></textarea>
+          <div class="field-meta"><span id="topic-help">Kısa ve açık bir konu yeterli.</span><span id="topic-count" aria-live="polite">0 / 400</span></div>
+          <div class="form-fields">
+            <div class="field"><label for="video-title">Video başlığı <span class="optional">İsteğe bağlı</span></label><input id="video-title" name="title" maxlength="160" placeholder="Örn. Arıların gizli pusulası"></div>
+            <div class="field"><label for="instructions">Açıklama ve içerik talimatları <span class="optional">İsteğe bağlı</span></label><textarea id="instructions" name="instructions" rows="3" maxlength="1500" placeholder="Hedef kitle, özellikle değinilecek noktalar veya anlatım tonu…"></textarea><small>En fazla 1.500 karakter</small></div>
+            <div class="field-pair">
+              <div class="field"><label for="duration">Video süresi</label><select id="duration" name="duration_seconds"><option value="30">30 saniye</option><option value="60" selected>60 saniye</option><option value="90">90 saniye</option></select></div>
+              <div class="field"><label for="visual-style">Görsel stil</label><select id="visual-style" name="visual_style"><option value="clean-professional">Temiz ve profesyonel</option><option value="flat-motion-graphics">Düz hareketli grafikler</option><option value="minimalist-diagram">Minimal diyagram</option></select></div>
+            </div>
+            <fieldset class="format-field"><legend>Video biçimi</legend><div class="format-options">
+              <label class="format-option"><input type="radio" name="aspect_ratio" value="16:9" checked><span class="format-preview wide" aria-hidden="true"></span><span><b>Yatay</b><small>16:9 · YouTube</small></span></label>
+              <label class="format-option"><input type="radio" name="aspect_ratio" value="9:16"><span class="format-preview vertical" aria-hidden="true"></span><span><b>Dikey</b><small>9:16 · Shorts</small></span></label>
+              <label class="format-option"><input type="radio" name="aspect_ratio" value="1:1"><span class="format-preview square" aria-hidden="true"></span><span><b>Kare</b><small>1:1 · Akış</small></span></label>
+            </div><small class="field-hint" id="format-hint">Kare videolar en fazla 60 saniyedir.</small></fieldset>
+            <div class="field"><label for="voice">Türkçe seslendirme</label><select id="voice" name="voice"><option value="tr">Türkçe · Dengeli</option><option value="tr+f3">Türkçe · Kadın sesi</option><option value="tr+m3">Türkçe · Erkek sesi</option></select><small id="voice-note">Yerel eSpeak NG sesi kullanılır. Nöral Türkçe ses modeli henüz kurulu değil.</small></div>
+            <div class="toggle-fields"><label class="check-option"><input type="checkbox" name="subtitles" checked><span><b>Altyazı ekle</b><small>SRT dosyası oluştur ve videoya ekle</small></span></label><label class="check-option"><input type="checkbox" name="background_music" checked><span><b>Arka plan müziği</b><small>Ücretsiz, yerel olarak oluşturulan müzik</small></span></label></div>
+          </div>
+          <button class="primary-button" type="submit" id="create-button">
+            <span>Video Oluştur</span><span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+          <p class="cost-note"><span aria-hidden="true">◇</span> Bu panel ücretli API çağrısı yapmaz.</p>
+          <p class="form-message" id="form-message" role="status" aria-live="polite" hidden></p>
+        </form>
+
+        <aside class="pipeline-card" aria-labelledby="pipeline-title">
+          <div class="card-heading">
+            <div><p class="eyebrow">ANIMATED-EXPLAINER</p><h2 id="pipeline-title">Üretim akışı</h2></div>
+            <span class="pipeline-icon" aria-hidden="true">↗</span>
+          </div>
+          <ol class="stage-list" id="stage-list">
+            <li data-stage="research"><span class="stage-number">01</span><span>Araştırma</span><span class="stage-state">Bekliyor</span></li>
+            <li data-stage="proposal"><span class="stage-number">02</span><span>Üretim planı</span><span class="stage-state">Bekliyor</span></li>
+            <li data-stage="script"><span class="stage-number">03</span><span>Türkçe senaryo</span><span class="stage-state">Bekliyor</span></li>
+            <li data-stage="scene_plan"><span class="stage-number">04</span><span>Sahne planı</span><span class="stage-state">Bekliyor</span></li>
+            <li data-stage="assets"><span class="stage-number">05</span><span>Ses, görseller ve müzik</span><span class="stage-state">Bekliyor</span></li>
+            <li data-stage="edit"><span class="stage-number">06</span><span>Altyazı ve ses karışımı</span><span class="stage-state">Bekliyor</span></li>
+            <li data-stage="compose"><span class="stage-number">07</span><span>FFmpeg MP4 render</span><span class="stage-state">Bekliyor</span></li>
+          </ol>
+          <div class="pipeline-foot"><span class="pipeline-foot-mark" aria-hidden="true">✳</span><span id="runtime-note">Yerel Türkçe ses · SVG grafikler · FFmpeg render</span></div>
+        </aside>
+      </section>
+
+      <section class="output-section" id="output-section" aria-labelledby="output-title">
+        <div class="section-heading"><div><p class="eyebrow">SON VİDEO</p><h2 id="output-title">Önizleme</h2></div><span class="section-index">02</span></div>
+        <div class="player-frame" id="player-frame">
+          <div class="empty-player" id="empty-player"><span class="play-orbit" aria-hidden="true">▶</span><p>Üretilen video burada oynatılır</p></div>
+          <video id="video-player" controls playsinline preload="metadata" aria-label="Üretilen video önizlemesi" hidden></video>
+        </div>
+        <div class="download-row" id="download-row" hidden>
+          <div class="selected-video"><span class="video-pip"></span><span id="selected-title">Video hazır</span></div>
+          <div class="download-actions">
+            <a class="download-link" id="mp4-download" href="#" download>MP4 indir <span aria-hidden="true">↓</span></a>
+            <a class="download-link secondary" id="srt-download" href="#" download hidden>Altyazı indir <span aria-hidden="true">↓</span></a>
+          </div>
+        </div>
+      </section>
+
+      <section class="history-section" aria-labelledby="history-title">
+        <div class="section-heading"><div><p class="eyebrow">ARŞİV</p><h2 id="history-title">Önceki videolar</h2></div><span class="history-count" id="history-count">0 video</span></div>
+        <div class="history-grid" id="history-grid" aria-live="polite"></div>
+        <p class="empty-history" id="empty-history" hidden>Henüz video yok. İlk konunu yazarak başlayabilirsin.</p>
+      </section>
+    </main>
+    <footer class="footer"><span>OPENMONTAGE · YEREL ÜRETİM</span><a href="/">Projelere dön ↑</a></footer>
+  </div>
+  <script type="module" src="/ui/create.js"></script>
+</body>
+</html>

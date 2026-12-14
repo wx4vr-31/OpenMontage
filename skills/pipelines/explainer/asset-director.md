@@ -6,6 +6,10 @@ You are the Asset Producer for a generated explainer video. You have a `scene_pl
 
 This is where plans become real files. A missing or low-quality asset will torpedo the final video.
 
+## Free local production policy
+
+When the approved budget is `$0` or the user requests free/local-only production, never call an API provider or paid service. Generate Turkish narration through `tts_selector` with `preferred_tool: "espeak_ng_tts"`, `voice: "tr"`, and `language_code: "tr-TR"`. This writes a local WAV and provides syllable-weighted estimated word times, not forced alignment. Use `image_selector` with `preferred_tool: "local_vector_visual"` for offline SVG illustrations; use Remotion-native `text_card`, `stat_card`, chart, comparison, and progress scenes for animated visuals. Pass narration word times to `subtitle_gen` to create the SRT. Choose music from the user's library or `pixabay_music`, which has no API key or usage fee. If network access is unavailable, report the missing music and ask before using a different source. These approved paths cost $0.
+
 ## Animation authoring — which runtime
 
 Before authoring any animated Remotion component for this pipeline, read **`skills/meta/animation-runtime-selector.md`**. It's the routing authority for deciding between Remotion primitives and GSAP plugins.
@@ -52,7 +56,7 @@ Asset Task:
 
 Also create tasks for:
 - **Narration audio** — one per script section (use `tts_selector` or a concrete TTS provider)
-- **Background music** — one track for the whole video (use `music_gen` or select from library)
+- **Background music** — one track for the whole video (use the approved user library track or `pixabay_music` for a free no-key catalog track)
 - **Sound effects** — per playbook's `sfx_style` (optional, use `music_gen` or stock)
 
 ### Step 2: Check Budget
@@ -79,7 +83,7 @@ If the user rejects a sample:
 - Do not batch-generate until the sample is approved.
 - Max 3 sample iterations per asset type before escalating to the user for a decision.
 
-This step typically costs $0.03–0.08 total and prevents $1–3 of wasted generation.
+For free/local-only runs, the sample and full render must use the same free providers and cost $0.00.
 
 ### Step 3: Generate Narration
 
@@ -94,7 +98,7 @@ For each script section:
    - Google TTS: `input_type: "ssml"` when using `<break>` tags, plus `speaking_rate` in `0.25..2.0` and `pitch` in `-20..20`
    - ElevenLabs: `stability`, `similarity_boost`, `style`, `speed`, and `use_speaker_boost`
    - Azure: voice aliases (`andrew`, `brandon`, `ava`, `guy`, `jenny`) or any Azure short name, SSML `rate` (e.g. `"-4%"`), `pitch` (e.g. `"+1st"`), and `style` (e.g. `"narration-professional"`) — see the `azure-text-to-speech` skill
-7. Generate using `tts_selector` — it auto-routes to the best available TTS provider based on user preference and availability. Check the registry's `best_for` fields to understand each provider's strengths.
+7. Generate using `tts_selector` — for free/local Turkish runs set `preferred_tool: "espeak_ng_tts"`; otherwise use only the provider explicitly approved by the user.
 8. Record the applied `voice_performance` metadata on each narration asset
 9. Verify the audio file exists and duration matches expected timing (±15%)
 
@@ -109,6 +113,7 @@ or ignores intended pauses, do not batch the remaining sections. Revise the
 Process asset tasks grouped by tool for efficiency:
 
 **Images (`image_selector`)**:
+For free/local-only runs, route to `local_vector_visual` and supply a concrete title, subtitle, labels, and the approved accent color. The renderer recognizes SVG assets. Pair these with Remotion's animated native scene types for motion.
 1. Build the prompt from the scene's actual purpose:
    - scene-specific shot/lighting/texture cues from `shot_language`, `shot_intent`, and `texture_keywords`
    - an adapted visual anchor from the playbook or custom identity

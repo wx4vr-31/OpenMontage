@@ -1,207 +1,232 @@
 import { el, fmtAgo, getJSON, subscribe, thumbURL } from "/ui/lib.js";
 
 const grid = document.getElementById("grid");
+const params = new URLSearchParams(location.search);
+const isStatic = params.has("static");
+const search = document.getElementById("projectSearch");
 const THEME_KEY = "backlot.theme";
 let currentTheme = localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+let allProjects = [];
 
-function applyTheme(theme) {
+function setTheme(theme) {
   currentTheme = theme === "light" ? "light" : "dark";
   document.documentElement.dataset.theme = currentTheme;
   localStorage.setItem(THEME_KEY, currentTheme);
+  const toggle = document.getElementById("themeToggle");
+  toggle.setAttribute("aria-label", currentTheme === "light" ? "Koyu temaya geç" : "Açık temaya geç");
+  toggle.setAttribute("aria-pressed", String(currentTheme === "light"));
+  toggle.querySelector(".theme-toggle-icon").textContent = currentTheme === "light" ? "☾" : "☼";
 }
 
-function renderThemeToggle() {
-  const next = currentTheme === "light" ? "dark" : "light";
-  return el("button", {
-    class: "theme-toggle",
-    type: "button",
-    title: `Switch to ${next} theme`,
-    "aria-label": `Switch to ${next} theme`,
-    "aria-pressed": currentTheme === "light" ? "true" : "false",
-    onclick: () => {
-      applyTheme(next);
-      const replacement = renderThemeToggle();
-      document.querySelector(".theme-toggle").replaceWith(replacement);
-    },
-  }, el("span", { class: "theme-toggle-icon", "aria-hidden": "true" }, currentTheme === "light" ? "☾" : "☀"));
+setTheme(currentTheme);
+document.getElementById("themeToggle").addEventListener("click", () => setTheme(currentTheme === "light" ? "dark" : "light"));
+
+function statusOf(project) {
+  const stages = project.stage_states || [];
+  if (stages.some((stage) => stage.status === "failed")) return { key: "failed", label: "Hata oluştu" };
+  if (project.awaiting_human) return { key: "waiting", label: "Onay bekliyor" };
+  if (project.live || stages.some((stage) => stage.status === "in_progress")) return { key: "active", label: "Devam ediyor" };
+  if (project.render_count > 0) return { key: "ready", label: "Video hazır" };
+  if (project.has_pipeline_state) return { key: "draft", label: "Taslak" };
+  return { key: "draft", label: "Yeni proje" };
 }
 
-applyTheme(currentTheme);
-document.getElementById("liveBadge").before(renderThemeToggle());
+function stageName(name) {
+  return ({
+    research: "Araştırma", proposal: "Plan", idea: "Fikir", script: "Senaryo",
+    scene_plan: "Sahne planı", assets: "Varlıklar", edit: "Kurgu", compose: "Birleştirme", publish: "Yayın",
+  })[name] || name;
+}
 
-function miniRail(states) {
-  const rail = el("div", { class: "mini-rail" });
-  for (const s of states) {
-    const cls = s.status === "completed" ? "d"
-      : s.status === "in_progress" ? "a"
-      : s.status === "awaiting_human" ? "w" : "";
-    rail.append(el("i", { class: cls, title: `${s.name}: ${s.status}` }));
+function miniRail(states = []) {
+  const rail = el("div", { class: "mini-rail", "aria-label": "Üretim aşamaları" });
+  for (const stage of states) {
+    const cls = stage.status === "completed" ? "d" : stage.status === "in_progress" ? "a" : stage.status === "failed" ? "f" : "";
+    rail.append(el("i", { class: cls, title: `${stageName(stage.name)}: ${statusOf({ stage_states: [stage] }).label}` }));
   }
   return rail;
 }
 
-function card(p) {
+function formatDate(seconds) {
+  if (!seconds) return "Tarih bilgisi yok";
+  return new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium" }).format(new Date(seconds * 1000));
+}
+
+async function requestProject(path, options) {
+  const response = await fetch(path, { ...options, headers: { Accept: "application/json", ...(options?.body ? { "Content-Type": "application/json" } : {}), ...options?.headers } });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.detail?.message || body.detail || "İşlem tamamlanamadı.");
+  return body;
+}
+
+async function renameProject(project) {
+  const title = window.prompt("Yeni proje adını yaz", project.title || "");
+  if (title == null || !title.trim() || title.trim() === project.title) return;
+  try {
+    await requestProject(`/api/project/${encodeURIComponent(project.project_id)}`, {
+      method: "PATCH", body: JSON.stringify({ title: title.trim() }),
+    });
+    await render();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function archiveProject(project) {
+  const accepted = window.confirm(`“${project.title}” projesi kitaplıktan kaldırılacak. Dosyaları silinmez; yerel arşive taşınır. Devam edilsin mi?`);
+  if (!accepted) return;
+  try {
+    await requestProject(`/api/project/${encodeURIComponent(project.project_id)}`, { method: "DELETE" });
+    await render();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+function projectCard(project) {
+  const status = statusOf(project);
   const poster = el("div", { class: "lib-poster" });
-  if (p.poster) {
-    poster.append(el("img", { src: thumbURL(p.project_id, p.poster, 640), loading: "lazy", alt: "" }));
+  if (project.poster) {
+    const image = el("img", { src: thumbURL(project.project_id, project.poster, 640), loading: "lazy", alt: `${project.title} proje önizlemesi` });
+    image.addEventListener("error", () => poster.replaceChildren(placeholder()));
+    poster.append(image);
   } else {
-    poster.append(el("span", { class: "lp-txt" }, "NO MEDIA YET"));
+    poster.append(placeholder());
   }
-  if (p.live && p.active_stage) {
-    poster.append(el("span", { class: "lp-live" },
-      el("span", { class: "dot" }),
-      p.awaiting_human ? "◈ AWAITING YOU" : `LIVE · ${p.active_stage.toUpperCase()}`));
-  } else if (p.awaiting_human) {
-    poster.append(el("span", { class: "lp-live" }, "◈ AWAITING YOU"));
+  if (project.live || project.awaiting_human) {
+    poster.append(el("span", { class: "lp-live" }, el("span", { class: "dot" }), status.label));
   }
-
   const meta = el("div", { class: "lb-meta" },
-    el("span", { class: "chip" }, p.pipeline_type || "unknown"),
-    p.scene_count ? el("span", { class: "chip" }, `${p.scene_count} scenes`) : null,
-    p.render_count ? el("span", { class: "chip" }, `${p.render_count} renders`) : null,
-    el("span", { class: "when" }, fmtAgo(p.last_activity)),
+    el("span", { class: `project-state ${status.key}` }, status.label),
+    el("span", { class: "project-kind" }, pipelineName(project.pipeline_type)),
   );
-
-  const staticSuffix = new URLSearchParams(location.search).has("static") ? "?static=1" : "";
-  return el("a", { class: `lib-card${p.live ? " live-card" : ""}`, href: `/p/${p.project_id}${staticSuffix}`, style: "text-decoration:none;color:inherit" },
+  const open = el("a", { class: "project-open", href: `/p/${encodeURIComponent(project.project_id)}${isStatic ? "?static=1" : ""}`, "aria-label": `${project.title} projesini aç` },
     poster,
     el("div", { class: "lib-body" },
-      el("h3", {}, (p.title || p.project_id).toUpperCase()),
+      el("div", { class: "project-card-title-row" }, el("h3", {}, project.title || project.project_id), el("span", { class: "card-arrow", "aria-hidden": "true" }, "↗")),
       meta,
-      p.stage_states.length ? miniRail(p.stage_states) : null,
+      el("div", { class: "project-card-bottom" },
+        project.scene_count ? el("span", {}, `${project.scene_count} sahne`) : el("span", {}, "Ayrıntıları görüntüle"),
+        el("span", { class: "when" }, fmtAgo(project.last_activity)),
+      ),
+      project.stage_states?.length ? miniRail(project.stage_states) : null,
     ),
+  );
+  const actions = el("div", { class: "project-actions", "aria-label": `${project.title} proje işlemleri` },
+    el("button", { type: "button", class: "project-action", onclick: (event) => { event.preventDefault(); event.stopPropagation(); renameProject(project); } }, "Yeniden adlandır"),
+    el("button", { type: "button", class: "project-action danger", onclick: (event) => { event.preventDefault(); event.stopPropagation(); archiveProject(project); } }, "Arşive taşı"),
+  );
+  return el("article", { class: `lib-card${project.live ? " live-card" : ""}` }, open, actions);
+}
+
+function placeholder() {
+  return el("div", { class: "project-placeholder" },
+    el("span", { class: "placeholder-orbit", "aria-hidden": "true" }, "✳"),
+    el("span", {}, "Henüz önizleme yok"),
+    el("small", {}, "Proje dosyaları korunuyor"),
   );
 }
 
-// ---------------------------------------------------------------------------
-// Series navigation. Projects may carry an optional `series` label
-// (project.json). The library shows one card per series plus every loose
-// project; `/?series=<name>` shows that series' projects with the original
-// grid; `/?view=series` lists only the series. Projects without a label
-// render exactly as they always did.
-// ---------------------------------------------------------------------------
-
-const params = new URLSearchParams(location.search);
-const isStatic = params.has("static");
-
-function libURL(query = {}) {
-  const q = new URLSearchParams(query);
-  if (isStatic) q.set("static", "1");
-  const s = q.toString();
-  return s ? `/?${s}` : "/";
+function pipelineName(value) {
+  return ({ "animated-explainer": "Animasyonlu anlatım", animation: "Animasyon", cinematic: "Sinematik", "talking-head": "Konuşan sunucu" })[value] || "Video projesi";
 }
 
 function seriesCard(name, members) {
-  const live = members.filter((p) => p.live).length;
-  const awaiting = members.filter((p) => p.awaiting_human).length;
-  const latest = Math.max(...members.map((p) => p.last_activity || 0));
-  const lead = members.find((p) => p.poster);
-  const poster = el("div", { class: "lib-poster" });
-  if (lead) {
-    poster.append(el("img", { src: thumbURL(lead.project_id, lead.poster, 640), loading: "lazy", alt: "" }));
-  } else {
-    poster.append(el("span", { class: "lp-txt" }, "NO MEDIA YET"));
-  }
-  if (live || awaiting) {
-    poster.append(el("span", { class: "lp-live" },
-      live ? el("span", { class: "dot" }) : null,
-      [live ? `${live} LIVE` : null, awaiting ? `◈ ${awaiting} AWAITING YOU` : null].filter(Boolean).join(" · ")));
-  }
-  return el("a", {
-    class: `lib-card series-card${live ? " live-card" : ""}`,
-    href: libURL({ series: name }),
-    style: "text-decoration:none;color:inherit",
-  },
-    poster,
-    el("div", { class: "lib-body" },
-      el("h3", {}, el("span", { class: "series-tag" }, "SERIES"), " ", name.toUpperCase()),
-      el("div", { class: "lb-meta" },
-        el("span", { class: "chip" }, `${members.length} ${members.length === 1 ? "project" : "projects"}`),
-        el("span", { class: "when" }, fmtAgo(latest)),
-      ),
-    ),
-  );
+  const cover = members.find((item) => item.poster);
+  const poster = el("div", { class: "lib-poster" }, cover
+    ? el("img", { src: thumbURL(cover.project_id, cover.poster, 640), loading: "lazy", alt: `${name} seri önizlemesi` })
+    : placeholder());
+  const open = el("a", { class: "project-open", href: libURL({ series: name }), "aria-label": `${name} serisini aç` }, poster,
+    el("div", { class: "lib-body" }, el("span", { class: "series-label" }, "SERİ"), el("h3", {}, name),
+      el("div", { class: "project-card-bottom" }, el("span", {}, `${members.length} proje`), el("span", { class: "card-arrow" }, "↗"))));
+  return el("article", { class: "lib-card series-card" }, open);
 }
 
-// Projects arrive live-first, then by recency; a series takes the slot of its
-// most relevant member, loose projects keep their own slot.
 function group(projects) {
   const bySeries = new Map();
   const items = [];
-  for (const p of projects) {
-    if (!p.series) { items.push(p); continue; }
-    if (!bySeries.has(p.series)) { bySeries.set(p.series, []); items.push({ series: p.series }); }
-    bySeries.get(p.series).push(p);
+  for (const project of projects) {
+    if (!project.series) { items.push({ project }); continue; }
+    if (!bySeries.has(project.series)) { bySeries.set(project.series, []); items.push({ series: project.series }); }
+    bySeries.get(project.series).push(project);
   }
   return { items, bySeries };
 }
 
-function renderNav(current, bySeries, view) {
+function libURL(query = {}) {
+  const values = new URLSearchParams(query);
+  if (isStatic) values.set("static", "1");
+  const text = values.toString();
+  return text ? `/?${text}` : "/";
+}
+
+function renderNav(bySeries) {
   const nav = document.getElementById("nav");
-  nav.innerHTML = "";
+  nav.replaceChildren();
+  const current = params.get("series");
   if (!bySeries.size && !current) { nav.hidden = true; return; }
   nav.hidden = false;
-  if (current) {
-    nav.append(el("a", { class: "nav-link", href: libURL() }, "← Library"));
-    nav.append(el("a", { class: "nav-link", href: libURL({ view: "series" }) }, "All series"));
-    if (bySeries.size > 1) {
-      const pick = el("select", {
-        class: "nav-select", "aria-label": "Jump to series",
-        onchange: (e) => { location.href = libURL({ series: e.target.value }); },
-      });
-      for (const name of bySeries.keys()) {
-        const opt = el("option", { value: name }, name);
-        if (name === current) opt.selected = true;
-        pick.append(opt);
-      }
-      nav.append(pick);
-    }
-  } else {
-    nav.append(el("a", { class: `nav-link${view === "series" ? "" : " on"}`, href: libURL() }, "All"));
-    nav.append(el("a", { class: `nav-link${view === "series" ? " on" : ""}`, href: libURL({ view: "series" }) }, `Series (${bySeries.size})`));
+  nav.append(el("a", { class: "nav-link", href: libURL() }, "Tüm projeler"));
+  if (bySeries.size) {
+    nav.append(el("a", { class: `nav-link${params.get("view") === "series" ? " on" : ""}`, href: libURL({ view: "series" }) }, `Seriler · ${bySeries.size}`));
+    if (current) nav.append(el("span", { class: "nav-current" }, `Seri: ${current}`));
   }
+}
+
+function updateStats(projects) {
+  document.getElementById("totalProjects").textContent = String(projects.length);
+  document.getElementById("readyProjects").textContent = String(projects.filter((project) => project.render_count > 0).length);
+  document.getElementById("activeProjects").textContent = String(projects.filter((project) => project.live || project.awaiting_human || project.stage_states?.some((stage) => stage.status === "in_progress")).length);
+  const liveCount = projects.filter((project) => project.live).length;
+  const badge = document.getElementById("liveBadge");
+  badge.classList.toggle("idle", liveCount === 0);
+  document.getElementById("liveText").textContent = liveCount ? `${liveCount} canlı üretim` : "Çalışma alanı hazır";
+}
+
+function showError(text) {
+  const error = document.getElementById("libraryError");
+  error.textContent = text;
+  error.hidden = false;
 }
 
 async function render() {
   const projects = await getJSON("/api/projects");
-  const { items, bySeries } = group(projects);
+  allProjects = Array.isArray(projects) ? projects : [];
+  const { items, bySeries } = group(allProjects);
   const current = params.get("series");
+  const query = search.value.trim().toLocaleLowerCase("tr-TR");
   const view = params.get("view");
-  const shown = current ? (bySeries.get(current) || []) : projects;
-
-  document.getElementById("title").textContent = current ? current.toUpperCase() : (view === "series" ? "Series" : "Library");
-  document.title = current ? `Backlot — ${current}` : "Backlot — Library";
-  document.getElementById("count").textContent = current
-    ? `${shown.length} ${shown.length === 1 ? "project" : "projects"}`
-    : `${projects.length} projects` + (bySeries.size ? ` · ${bySeries.size} series` : "");
-  const liveCount = shown.filter((p) => p.live).length;
-  const badge = document.getElementById("liveBadge");
-  badge.classList.toggle("idle", liveCount === 0);
-  document.getElementById("liveText").textContent = liveCount ? `${liveCount} LIVE` : "IDLE";
-  renderNav(current, bySeries, view);
-
-  grid.innerHTML = "";
+  const currentMembers = current ? (bySeries.get(current) || []) : allProjects;
+  const shown = currentMembers.filter((project) => !query || `${project.title} ${project.project_id}`.toLocaleLowerCase("tr-TR").includes(query));
+  const shownItems = view === "series" && !current
+    ? [...bySeries.keys()].filter((name) => !query || name.toLocaleLowerCase("tr-TR").includes(query)).map((series) => ({ series }))
+    : current ? shown.map((project) => ({ project }))
+      : items.filter((item) => item.project ? shown.includes(item.project) : !query || item.series.toLocaleLowerCase("tr-TR").includes(query));
+  updateStats(allProjects);
+  renderNav(bySeries);
+  document.getElementById("projects-title").textContent = current ? current : view === "series" ? "Seriler" : "Projelerin";
+  const readyCount = allProjects.filter((project) => project.render_count > 0).length;
+  document.getElementById("page-title").innerHTML = current
+    ? `Birlikte büyüyen<br><em>projelerin.</em>`
+    : readyCount ? `Her fikir,<br><em>bir filme dönüşebilir.</em>` : `Her fikir,<br><em>bir filme dönüşebilir.</em>`;
+  document.title = current ? `OpenMontage · ${current}` : "OpenMontage · Proje kitaplığı";
+  grid.replaceChildren();
+  for (const item of shownItems) {
+    if (item.project) grid.append(projectCard(item.project));
+    else if (item.series) grid.append(seriesCard(item.series, bySeries.get(item.series) || []));
+  }
   const empty = document.getElementById("empty");
-  if (current) {
-    empty.textContent = `No projects in series "${current}".`;
-    empty.style.display = shown.length ? "none" : "block";
-    for (const p of shown) grid.append(card(p));
-    return;
+  empty.hidden = shownItems.length > 0;
+  if (allProjects.length) {
+    empty.querySelector("h3").textContent = query ? "Aramana uygun proje yok" : "Bu görünümde proje yok";
+    empty.querySelector("p").textContent = query ? "Arama sözcüğünü değiştirip yeniden deneyebilirsin." : "Başka bir seri seç veya yeni bir video fikri oluştur.";
   }
-  if (view === "series") {
-    empty.textContent = "No series yet — add a \"series\" label to a project's project.json.";
-    empty.style.display = bySeries.size ? "none" : "block";
-    for (const [name, members] of bySeries) grid.append(seriesCard(name, members));
-    return;
-  }
-  empty.textContent = "No projects yet — run a production and it will appear here.";
-  empty.style.display = projects.length ? "none" : "block";
-  for (const item of items) {
-    grid.append(item.project_id ? card(item) : seriesCard(item.series, bySeries.get(item.series)));
-  }
+  document.getElementById("libraryError").hidden = true;
 }
 
-render().catch(console.error);
-if (!isStatic) {
-  subscribe("/api/library/events", () => render().catch(console.error));
-}
+search.addEventListener("input", () => render().catch((error) => showError(error.message)));
+render().catch((error) => {
+  showError(`Proje kitaplığı yüklenemedi: ${error.message}`);
+  document.getElementById("empty").hidden = false;
+});
+if (!isStatic) subscribe("/api/library/events", () => render().catch((error) => showError(error.message)));
